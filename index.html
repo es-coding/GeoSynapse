@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cell Lab | Positioning</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f4f0;color:#142f34;font:15px system-ui}main{max-width:1090px;margin:auto;padding:24px}header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #ced6d3;padding-bottom:16px}small,label{font-size:12px;letter-spacing:.04em;color:#516664}h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.05em;margin:20px 0}section{display:grid;grid-template-columns:1.12fr 1fr;gap:18px}article{background:white;border:1px solid #dbe1de;padding:20px;border-radius:15px}canvas{width:100%;display:block}h2{font-size:16px;margin:0 0 10px}button,select,input{font:inherit;background:white;border:1px solid #b8c4c0;border-radius:7px;padding:8px;color:inherit}button{background:#115c53;color:white;cursor:pointer}input{width:68px}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:9px 3px;border-bottom:1px solid #edf0ed}th{font-size:12px;color:#617475}td:first-child,th:first-child{text-align:left}i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}.score{font-size:32px;letter-spacing:-.04em;font-weight:650}p{line-height:1.5;color:#506565;font-size:13px}.tile{padding:14px;background:#edf6f2;border-radius:10px;margin:12px 0}b{font-weight:650}#bars{display:flex;gap:10px;margin:12px 0}#bars div{flex:1;font:12px monospace}em{display:block;height:5px;background:#269787;border-radius:3px;margin-top:6px}@media(max-width:780px){section{grid-template-columns:1fr}main{padding:12px}article{padding:12px}}
+</style>
+<main><header><b>◈ &nbsp; CELL LAB &nbsp; / &nbsp; ML-002A</b><small>OFFLINE SIMULATION · 4 LTE REFERENCES</small></header>
+<div class="line"><h1>Cellular positioning</h1><nav><label>Test ID <input id="num" type="number" min="1" max="100" value="1"></label><label>Noise <select id="noise"><option>0</option><option>2</option><option selected>3</option><option>4</option><option>6</option><option>10</option></select> dB</label><button id="next">Next case →</button></nav></div>
+<p id="status" role="alert"></p>
+<section><article><div class="line"><b>Local coordinates</b><small>4.4 × 4.4 km · North ↑</small></div>
+<canvas width="1000" height="1000" id="plot" aria-label="Predicted and true positions in meters"></canvas>
+<div class="line"><b>✚ Ground truth</b><small id="actual"></small></div>
+<p>Triangles mark reference cells. The strongest simulated signal selects the serving proxy. Lines show model error.</p></article>
+<article><h2>Received power · dBm</h2><div id="bars"></div>
+<div class="tile"><small>RELATIVE ANN · CASE ERROR</small><div class="score" id="score"></div><div id="offset"></div></div>
+<h2>Model comparison · meters</h2>
+<table><thead><tr><th>Method</th><th>This case</th><th>Median</th><th>P90</th></tr></thead><tbody id="rows"></tbody></table>
+<p>Median and P90 cover 5,000 out-of-fold predictions. Changing noise tests fixed models trained at 3 dB.</p>
+<p><b>Absolute</b> uses four signals. <b>Control</b> adds the serving coordinates. <b>Relative</b> uses the same six inputs and predicts an offset.</p>
+<small>Reference data adapted from <a href="https://opencellid.org">OpenCelliD</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></small></article></section></main>
+<script>
+const $=id=>document.getElementById(id),fmt=x=>x.toFixed(1),colors=['#7c8a97','#ae761e','#5775cd','#008675','#d14936'];let seq=0;
+async function render(){
+ const ticket=++seq;
+ try{
+ const r=await fetch('/demo/'+Number($('num').value)+'?noise='+$('noise').value);
+ if(ticket!==seq)return;if(!r.ok)throw Error('Choose a test ID from 1 to 100.');
+ const d=await r.json();$('status').textContent='';
+ $('bars').innerHTML=d.dbm.map((s,i)=>'<div>'+'ABCD'[i]+' '+fmt(s)+'<em style="width:'+Math.max(4,Math.min(100,(s+140)*1.2))+'%"></em></div>').join('');
+ $('actual').textContent=d.actual.map(fmt).join(', ')+' m';
+ $('offset').textContent='From cell '+d.serving+'   ·   ΔE '+fmt(d.offset[0])+' m   ·   ΔN '+fmt(d.offset[1])+' m';
+ const c=$('plot').getContext('2d'),pt=([x,y])=>[70+x/4400*860,930-y/4400*860];
+ c.clearRect(0,0,1000,1000);c.font='24px system-ui';c.fillStyle='#617475';c.strokeStyle='#d6dfdf';c.lineWidth=2;
+ for(let i=0;i<=5;i++){let a=70+i*172;c.beginPath();c.moveTo(a,70);c.lineTo(a,930);c.moveTo(70,a);c.lineTo(930,a);c.stroke();c.fillText(i*880,a-15,967);c.fillText((5-i)*880,5,a+6)}
+ const truth=pt(d.actual);
+ $('rows').innerHTML=d.metrics.map((m,i)=>{
+ const v=d.positions[m.method],p=pt(v),e=Math.hypot(v[0]-d.actual[0],v[1]-d.actual[1]);
+ c.strokeStyle=colors[i];c.lineWidth=3;c.beginPath();c.moveTo(...truth);c.lineTo(...p);c.stroke();c.beginPath();c.arc(...p,12,0,7);c.fillStyle=colors[i];c.fill();if(i===4)$('score').textContent=fmt(e)+' m';
+ return '<tr><td><i style="background:'+colors[i]+'"></i>'+m.method+'</td><td>'+fmt(e)+'</td><td>'+m.median+'</td><td>'+m.p90+'</td></tr>'}).join('');
+ c.fillStyle='#162e34';c.font='bold 30px system-ui';d.anchors.forEach((v,i)=>{let [x,y]=pt(v);c.fillText('▲ '+ 'ABCD'[i],x-12,y+9)});
+ c.fillText('✚',truth[0]-12,truth[1]+11)
+ }catch(e){$('status').textContent=e.message}}
+$('next').onclick=()=>{$('num').value=Number($('num').value)%100+1;render()};$('num').onchange=render;$('noise').onchange=render;render()
+</script></html>
